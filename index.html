@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+  <link rel="icon" href="data:," />
+  <title>Neon Snake</title>
+  <style>
+    :root { color-scheme: dark; --cyan:#5fffe7; --pink:#ff5db1; --ink:#070914; }
+    * { box-sizing: border-box; }
+    html, body { width:100%; height:100%; margin:0; overflow:hidden; }
+    body {
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background:
+        radial-gradient(circle at 50% 0%, rgba(70,92,180,.20), transparent 36%),
+        linear-gradient(145deg, #090b19 0%, #050711 100%);
+      color:#f7f8ff;
+      touch-action:none;
+    }
+    .shell { height:100%; display:flex; align-items:center; justify-content:center; padding:18px; }
+    .game { width:min(1040px, 100%); height:min(680px, calc(100vh - 36px)); display:grid; grid-template-columns:minmax(0,1fr) 210px; gap:18px; }
+    .board-wrap { position:relative; min-height:0; border:1px solid rgba(156,167,255,.16); border-radius:22px; background:rgba(8,10,24,.86); box-shadow:0 24px 70px rgba(0,0,0,.36), inset 0 1px rgba(255,255,255,.04); overflow:hidden; }
+    canvas { display:block; width:100%; height:100%; }
+    .side { display:flex; flex-direction:column; gap:12px; }
+    .brand { display:flex; align-items:center; justify-content:space-between; height:56px; }
+    .logo { font-size:20px; font-weight:900; letter-spacing:-.8px; }
+    .logo span { color:var(--cyan); }
+    .status-dot { width:9px; height:9px; border-radius:50%; background:var(--cyan); box-shadow:0 0 16px var(--cyan); }
+    .panel { border:1px solid rgba(156,167,255,.13); background:rgba(11,13,31,.72); border-radius:16px; padding:16px; }
+    .stat-grid { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+    .stat { min-width:0; }
+    .stat-label { color:#858aa6; font-size:10px; font-weight:800; letter-spacing:1.6px; text-transform:uppercase; }
+    .stat-value { margin-top:5px; font-size:28px; line-height:1; font-weight:900; font-variant-numeric:tabular-nums; }
+    .stat-value.accent { color:var(--cyan); }
+    .controls { margin-top:auto; }
+    .control-title { color:#858aa6; font-size:10px; font-weight:800; letter-spacing:1.6px; text-transform:uppercase; margin-bottom:10px; }
+    .key-row { display:flex; align-items:center; gap:8px; color:#aeb3cc; font-size:12px; margin:7px 0; }
+    kbd { display:inline-grid; place-items:center; width:28px; height:28px; border:1px solid rgba(178,185,220,.18); border-bottom-width:3px; border-radius:7px; background:#15182d; color:#fff; font:700 12px/1 inherit; }
+    .actions { display:grid; grid-template-columns:1fr 44px; gap:8px; margin-top:12px; }
+    button { appearance:none; border:0; border-radius:10px; height:44px; font-weight:850; color:#071018; cursor:pointer; background:var(--cyan); box-shadow:0 8px 24px rgba(95,255,231,.12); }
+    button.secondary { background:#171a32; color:#bec3dc; box-shadow:none; border:1px solid rgba(156,167,255,.13); font-size:16px; }
+    .overlay { position:absolute; inset:0; display:grid; place-items:center; background:rgba(5,7,17,.58); backdrop-filter:blur(5px); transition:.18s opacity; }
+    .overlay.hidden { opacity:0; pointer-events:none; }
+    .card { width:min(330px, calc(100% - 40px)); text-align:center; padding:28px; border:1px solid rgba(184,193,255,.16); border-radius:20px; background:rgba(11,13,29,.94); box-shadow:0 18px 60px rgba(0,0,0,.4); }
+    .card h1 { margin:0 0 8px; font-size:34px; letter-spacing:-1.5px; }
+    .card h1 span { color:var(--cyan); }
+    .card p { margin:0 0 20px; color:#9da2bd; line-height:1.5; font-size:14px; }
+    .card button { width:100%; }
+    .touch-pad { display:none; }
+    @media (max-width:760px), (pointer:coarse) and (max-height:700px) {
+      .shell { padding:10px; }
+      .game { height:calc(100dvh - 20px); grid-template-columns:1fr; grid-template-rows:62px minmax(260px,1fr) 86px; gap:8px; }
+      .brand { height:62px; }
+      .side { display:contents; }
+      .panel.score { grid-row:1; position:absolute; right:10px; top:10px; z-index:3; width:196px; height:62px; padding:10px 12px; background:rgba(8,10,24,.82); }
+      .stat-grid { height:100%; }
+      .stat-value { font-size:21px; }
+      .controls { display:none; }
+      .touch-pad { display:grid; grid-row:3; grid-template-columns:repeat(3,62px); grid-template-rows:repeat(2,38px); justify-content:center; gap:5px; }
+      .touch-pad button { height:38px; border-radius:9px; background:#171a32; color:#dfe3f7; border:1px solid rgba(156,167,255,.16); box-shadow:none; font-size:16px; }
+      .touch-pad .up { grid-column:2; grid-row:1; }
+      .touch-pad .left { grid-column:1; grid-row:2; }
+      .touch-pad .down { grid-column:2; grid-row:2; }
+      .touch-pad .right { grid-column:3; grid-row:2; }
+      .board-wrap { grid-row:2; border-radius:14px; }
+    }
+  </style>
+</head>
+<body>
+  <main class="shell">
+    <section class="game">
+      <div class="board-wrap">
+        <canvas id="board"></canvas>
+        <div id="overlay" class="overlay">
+          <div class="card">
+            <h1 id="title">NEON <span>SNAKE</span></h1>
+            <p id="message">Eat the energy cores. Don’t touch the walls or yourself.</p>
+            <button id="startBtn">START RUN</button>
+          </div>
+        </div>
+      </div>
+      <aside class="side">
+        <div class="brand"><div class="logo">NEON <span>SNAKE</span></div><div class="status-dot"></div></div>
+        <div class="panel score">
+          <div class="stat-grid">
+            <div class="stat"><div class="stat-label">Score</div><div id="score" class="stat-value accent">000</div></div>
+            <div class="stat"><div class="stat-label">Best</div><div id="best" class="stat-value">000</div></div>
+          </div>
+        </div>
+        <div class="panel controls">
+          <div class="control-title">Controls</div>
+          <div class="key-row"><kbd>↑</kbd><span>Move up</span></div>
+          <div class="key-row"><kbd>↓</kbd><span>Move down</span></div>
+          <div class="key-row"><kbd>←</kbd><kbd>→</kbd><span>Turn</span></div>
+          <div class="actions"><button id="pauseBtn">PAUSE</button><button id="muteBtn" class="secondary" aria-label="Toggle sound">♪</button></div>
+        </div>
+      </aside>
+      <div class="touch-pad">
+        <button class="up" data-dir="up">▲</button><button class="left" data-dir="left">◀</button><button class="down" data-dir="down">▼</button><button class="right" data-dir="right">▶</button>
+      </div>
+    </section>
+  </main>
+  <script>
+    (() => {
+      const canvas = document.getElementById('board');
+      const ctx = canvas.getContext('2d');
+      const overlay = document.getElementById('overlay');
+      const title = document.getElementById('title');
+      const message = document.getElementById('message');
+      const startBtn = document.getElementById('startBtn');
+      const pauseBtn = document.getElementById('pauseBtn');
+      const muteBtn = document.getElementById('muteBtn');
+      const scoreEl = document.getElementById('score');
+      const bestEl = document.getElementById('best');
+
+      let cols = 30, rows = 20, cell = 20, dpr = 1;
+      let snake, dir, nextDir, food, score, best = +(localStorage.getItem('neonSnakeBest') || 0), running=false, paused=false, timer=null, muted=false;
+      bestEl.textContent = pad(best);
+
+      function pad(n){ return String(n).padStart(3,'0'); }
+      function resize(){
+        const r=canvas.getBoundingClientRect(); dpr=Math.min(devicePixelRatio||1,2); canvas.width=r.width*dpr; canvas.height=r.height*dpr;
+        cols = r.width < 500 ? 24 : 30; rows = r.width < 500 ? 32 : 20;
+        cell = Math.min(r.width/cols, r.height/rows); draw();
+      }
+      function reset(){
+        snake=[{x:Math.floor(cols/2),y:Math.floor(rows/2)},{x:Math.floor(cols/2)-1,y:Math.floor(rows/2)},{x:Math.floor(cols/2)-2,y:Math.floor(rows/2)}];
+        dir={x:1,y:0}; nextDir={x:1,y:0}; score=0; scoreEl.textContent='000'; spawnFood();
+      }
+      function spawnFood(){ do { food={x:Math.floor(Math.random()*cols),y:Math.floor(Math.random()*rows)}; } while(snake.some(s=>s.x===food.x&&s.y===food.y)); }
+      function start(){ reset(); running=true; paused=false; overlay.classList.add('hidden'); pauseBtn.textContent='PAUSE'; schedule(); }
+      function schedule(){ clearTimeout(timer); if(running&&!paused) timer=setTimeout(tick, Math.max(65, 145-score*2)); }
+      function tick(){
+        dir=nextDir; const head={x:snake[0].x+dir.x,y:snake[0].y+dir.y};
+        if(head.x<0||head.x>=cols||head.y<0||head.y>=rows||snake.some(s=>s.x===head.x&&s.y===head.y)){ gameOver(); return; }
+        snake.unshift(head);
+        if(head.x===food.x&&head.y===food.y){ score++; scoreEl.textContent=pad(score); if(score>best){best=score;localStorage.setItem('neonSnakeBest',best);bestEl.textContent=pad(best);} spawnFood(); tone(440+score*18,.06); }
+        else snake.pop();
+        draw(); schedule();
+      }
+      function gameOver(){ running=false; clearTimeout(timer); title.innerHTML='RUN <span>OVER</span>'; message.textContent=`You scored ${score} energy core${score===1?'':'s'}. Try for a new high score.`; startBtn.textContent='RUN AGAIN'; overlay.classList.remove('hidden'); tone(110,.18); }
+      function togglePause(){ if(!running)return; paused=!paused; pauseBtn.textContent=paused?'RESUME':'PAUSE'; if(paused){clearTimeout(timer); title.innerHTML='GAME <span>PAUSED</span>';message.textContent='Catch your breath. The grid will wait.';startBtn.textContent='RESUME';overlay.classList.remove('hidden');}else{overlay.classList.add('hidden');schedule();} }
+      function setDir(x,y){ if(!running)return; if(x===-dir.x&&y===-dir.y)return; nextDir={x,y}; }
+      function tone(freq,dur){ if(muted)return; try{const A=new(window.AudioContext||window.webkitAudioContext)();const o=A.createOscillator(),g=A.createGain();o.type='sine';o.frequency.value=freq;g.gain.setValueAtTime(.035,A.currentTime);g.gain.exponentialRampToValueAtTime(.001,A.currentTime+dur);o.connect(g).connect(A.destination);o.start();o.stop(A.currentTime+dur);}catch(e){} }
+      function roundRect(x,y,w,h,r){ ctx.beginPath();ctx.roundRect(x,y,w,h,r); }
+      function draw(){
+        const w=canvas.width/dpr,h=canvas.height/dpr; ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,w,h);
+        const ox=(w-cols*cell)/2, oy=(h-rows*cell)/2;
+        ctx.fillStyle='#090b1d';ctx.fillRect(0,0,w,h);
+        ctx.strokeStyle='rgba(105,118,184,.09)';ctx.lineWidth=1;
+        for(let x=0;x<=cols;x++){ctx.beginPath();ctx.moveTo(ox+x*cell,oy);ctx.lineTo(ox+x*cell,oy+rows*cell);ctx.stroke();}
+        for(let y=0;y<=rows;y++){ctx.beginPath();ctx.moveTo(ox,oy+y*cell);ctx.lineTo(ox+cols*cell,oy+y*cell);ctx.stroke();}
+        if(!snake)return;
+        ctx.shadowColor='#ff5db1';ctx.shadowBlur=16;ctx.fillStyle='#ff5db1';ctx.beginPath();ctx.arc(ox+(food.x+.5)*cell,oy+(food.y+.5)*cell,cell*.28,0,Math.PI*2);ctx.fill();ctx.shadowBlur=0;
+        ctx.fillStyle='rgba(255,255,255,.8)';ctx.beginPath();ctx.arc(ox+(food.x+.5)*cell,oy+(food.y+.5)*cell,cell*.09,0,Math.PI*2);ctx.fill();
+        snake.slice().reverse().forEach((s,i)=>{
+          const actualIndex=snake.length-1-i, isHead=actualIndex===0;const inset=cell*.09;
+          ctx.shadowColor='#5fffe7';ctx.shadowBlur=isHead?18:8;ctx.fillStyle=isHead?'#86ffe9':`rgba(95,255,231,${.55+actualIndex/snake.length*.35})`;
+          roundRect(ox+s.x*cell+inset,oy+s.y*cell+inset,cell-inset*2,cell-inset*2,cell*.22);ctx.fill();ctx.shadowBlur=0;
+          if(isHead){ctx.fillStyle='#08302e';const cx=ox+(s.x+.5)*cell,cy=oy+(s.y+.5)*cell;ctx.beginPath();ctx.arc(cx-dir.x*cell*.13-dir.y*cell*.16,cy-dir.y*cell*.13+dir.x*cell*.16,cell*.06,0,Math.PI*2);ctx.arc(cx-dir.x*cell*.13+dir.y*cell*.16,cy-dir.y*cell*.13-dir.x*cell*.16,cell*.06,0,Math.PI*2);ctx.fill();}
+        });
+      }
+      addEventListener('resize',resize);
+      addEventListener('keydown',e=>{const k=e.key;if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight',' '].includes(k))e.preventDefault();if(k==='ArrowUp'||k==='w')setDir(0,-1);if(k==='ArrowDown'||k==='s')setDir(0,1);if(k==='ArrowLeft'||k==='a')setDir(-1,0);if(k==='ArrowRight'||k==='d')setDir(1,0);if(k===' ')togglePause();});
+      let touch=null;canvas.addEventListener('pointerdown',e=>{touch={x:e.clientX,y:e.clientY};});canvas.addEventListener('pointerup',e=>{if(!touch)return;const dx=e.clientX-touch.x,dy=e.clientY-touch.y;if(Math.max(Math.abs(dx),Math.abs(dy))>18){if(Math.abs(dx)>Math.abs(dy))setDir(dx>0?1:-1,0);else setDir(0,dy>0?1:-1);}touch=null;});
+      document.querySelectorAll('[data-dir]').forEach(b=>b.addEventListener('pointerdown',e=>{e.preventDefault();const d=b.dataset.dir;setDir(d==='left'?-1:d==='right'?1:0,d==='up'?-1:d==='down'?1:0);}));
+      startBtn.addEventListener('click',()=>paused?togglePause():start());pauseBtn.addEventListener('click',togglePause);muteBtn.addEventListener('click',()=>{muted=!muted;muteBtn.textContent=muted?'×':'♪';});
+      resize();reset();draw();
+    })();
+  </script>
+</body>
+</html>
