@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
+  <title>Orbit Breaker</title>
+  <style>
+    :root { --ink:#eef4ff; --cyan:#76dcff; --pink:#ff6c9d; --gold:#ffd36b; }
+    * { box-sizing:border-box; }
+    html,body { width:100%; height:100%; margin:0; overflow:hidden; background:#050816; color:var(--ink); font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif; }
+    canvas { position:absolute; inset:0; width:100%; height:100%; touch-action:none; }
+    .hud { position:absolute; inset:0; pointer-events:none; padding:24px 28px; display:flex; flex-direction:column; justify-content:space-between; }
+    .top { display:flex; justify-content:space-between; align-items:flex-start; }
+    .brand { font-weight:900; letter-spacing:.12em; font-size:14px; text-transform:uppercase; text-shadow:0 0 18px rgba(118,220,255,.5); }
+    .stats { display:flex; gap:10px; }
+    .stat { min-width:92px; border:1px solid rgba(156,199,255,.18); background:rgba(8,16,42,.72); backdrop-filter:blur(12px); border-radius:12px; padding:9px 12px; }
+    .stat label { display:block; color:#8198c5; font-size:9px; letter-spacing:.18em; text-transform:uppercase; }
+    .stat b { display:block; margin-top:2px; font-size:20px; font-variant-numeric:tabular-nums; }
+    .lives { display:flex; gap:5px; margin-top:4px; }
+    .life { width:9px; height:9px; border-radius:50%; background:var(--pink); box-shadow:0 0 10px var(--pink); }
+    .life.off { background:#26304e; box-shadow:none; }
+    .bottom { display:flex; justify-content:space-between; align-items:flex-end; }
+    .power { width:220px; }
+    .power-row { display:flex; justify-content:space-between; font-size:10px; letter-spacing:.15em; text-transform:uppercase; color:#91a8cf; margin-bottom:7px; }
+    .bar { height:5px; border-radius:99px; background:rgba(130,162,211,.16); overflow:hidden; }
+    .bar i { display:block; width:0%; height:100%; background:linear-gradient(90deg,var(--cyan),var(--gold)); box-shadow:0 0 12px var(--cyan); transition:width .12s; }
+    .hint { color:#7185aa; font-size:11px; letter-spacing:.08em; }
+    .overlay { position:absolute; inset:0; display:grid; place-items:center; background:radial-gradient(circle at 50% 55%,rgba(21,38,83,.28),rgba(3,6,18,.78)); transition:.25s; }
+    .overlay.hidden { opacity:0; pointer-events:none; }
+    .panel { text-align:center; width:min(520px,calc(100% - 40px)); }
+    .eyebrow { color:var(--cyan); font-size:11px; font-weight:800; letter-spacing:.32em; text-transform:uppercase; }
+    h1 { margin:12px 0 8px; font-size:clamp(48px,9vw,92px); line-height:.82; letter-spacing:-.07em; text-transform:uppercase; }
+    h1 span { color:transparent; -webkit-text-stroke:1px var(--cyan); filter:drop-shadow(0 0 14px rgba(118,220,255,.35)); }
+    .panel p { color:#9daece; max-width:390px; margin:18px auto 28px; line-height:1.6; }
+    button { pointer-events:auto; border:1px solid rgba(118,220,255,.55); border-radius:999px; background:rgba(118,220,255,.1); color:white; padding:14px 24px; font-weight:800; letter-spacing:.12em; text-transform:uppercase; cursor:pointer; box-shadow:0 0 30px rgba(118,220,255,.12); }
+    button:hover { background:rgba(118,220,255,.2); }
+    .controls { display:flex; justify-content:center; gap:8px; margin-top:16px; }
+    .key { border:1px solid #334463; border-bottom-width:3px; border-radius:7px; min-width:34px; height:34px; display:grid; place-items:center; color:#bccbe7; font-size:11px; }
+    @media(max-width:700px){ .hud{padding:14px 14px} .brand{display:none} .stat{min-width:70px;padding:7px 8px}.stat b{font-size:16px}.hint{display:none}.power{width:150px}.panel p{margin-bottom:20px} }
+  </style>
+</head>
+<body>
+  <canvas id="game"></canvas>
+  <div class="hud">
+    <div class="top">
+      <div class="brand">ORBIT // DEFENSE</div>
+      <div class="stats">
+        <div class="stat"><label>Score</label><b id="score">000000</b></div>
+        <div class="stat"><label>Core</label><div class="lives" id="lives"></div></div>
+      </div>
+    </div>
+    <div class="bottom">
+      <div class="power"><div class="power-row"><span>Pulse charge</span><span id="chargeText">0%</span></div><div class="bar"><i id="charge"></i></div></div>
+      <div class="hint">Move mouse / touch · Click or space to pulse</div>
+    </div>
+  </div>
+  <div class="overlay" id="overlay">
+    <div class="panel"><div class="eyebrow" id="eyebrow">Sector 07</div><h1 id="title">Orbit<br><span>Breaker</span></h1><p id="subtitle">Guard the core. Destroy incoming fragments before they breach the final ring.</p><button id="start">Launch defense</button><div class="controls"><div class="key">A</div><div class="key">D</div><div class="key">Space</div></div></div>
+  </div>
+<script>
+const canvas=document.getElementById('game'),ctx=canvas.getContext('2d');
+const scoreEl=document.getElementById('score'),livesEl=document.getElementById('lives'),chargeEl=document.getElementById('charge'),chargeText=document.getElementById('chargeText'),overlay=document.getElementById('overlay'),titleEl=document.getElementById('title'),eyebrowEl=document.getElementById('eyebrow'),subtitleEl=document.getElementById('subtitle'),startBtn=document.getElementById('start');
+let W,H,cx,cy,scale,dpr; let running=false,ended=false,score=0,lives=3,charge=0,wave=1,last=0,shake=0;
+let shieldAngle=-Math.PI/2, targetAngle=-Math.PI/2, fragments=[],particles=[],stars=[]; const keys={};
+function resize(){dpr=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;canvas.width=W*dpr;canvas.height=H*dpr;canvas.style.width=W+'px';canvas.style.height=H+'px';ctx.setTransform(dpr,0,0,dpr,0,0);cx=W/2;cy=H/2;scale=Math.min(W,H)*.34; stars=Array.from({length:150},()=>({x:Math.random()*W,y:Math.random()*H,r:Math.random()*1.2+.15,a:Math.random()*0.55+.12}));}
+addEventListener('resize',resize);resize();
+function updateLives(){livesEl.innerHTML='';for(let i=0;i<3;i++){const d=document.createElement('div');d.className='life'+(i>=lives?' off':'');livesEl.appendChild(d)}} updateLives();
+function reset(){score=0;lives=3;charge=0;wave=1;fragments=[];particles=[];shieldAngle=-Math.PI/2;targetAngle=-Math.PI/2;updateLives();scoreEl.textContent='000000';}
+function spawn(){const edge=Math.random()*Math.PI*2,r=Math.max(W,H)*.72;fragments.push({x:cx+Math.cos(edge)*r,y:cy+Math.sin(edge)*r,vx:0,vy:0,r:7+Math.random()*8,hp:Math.random()<.18?2:1,rot:Math.random()*6,spin:(Math.random()-.5)*3,sides:5+Math.floor(Math.random()*3),speed:42+wave*7+Math.random()*35});}
+function angleDiff(a,b){let d=(b-a+Math.PI*3)%(Math.PI*2)-Math.PI;return d}
+function pulse(){if(!running||charge<100)return;charge=0;shake=14;for(let i=fragments.length-1;i>=0;i--){const f=fragments[i];const d=Math.hypot(f.x-cx,f.y-cy);if(d<scale*1.7) {burst(f.x,f.y,14,'#76dcff');fragments.splice(i,1);score+=100;}}
+}
+function burst(x,y,n,c){for(let i=0;i<n;i++){const a=Math.random()*Math.PI*2,s=40+Math.random()*220;particles.push({x,y,vx:Math.cos(a)*s,vy:Math.sin(a)*s,r:1+Math.random()*3,a:1,c,life:.5+Math.random()*.7})}}
+function end(){running=false;ended=true;overlay.classList.remove('hidden');eyebrowEl.textContent='Defense failed';titleEl.innerHTML='Core<br><span>Lost</span>';subtitleEl.textContent=`Final score ${String(score).padStart(6,'0')} · Sector ${wave} reached`;startBtn.textContent='Try again';}
+startBtn.onclick=()=>{overlay.classList.add('hidden');reset();running=true;last=performance.now();};
+addEventListener('keydown',e=>{keys[e.key.toLower?e.key.toLowerCase():e.key]=true;if(e.code==='Space'){e.preventEvent;pulse()}});addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
+canvas.addEventListener('pointermove',e=>{const r=canvas.getBoundingRect();targetAngle=Math.atan2(e.clientY-cy,e.clientX-cx)});
+canvas.addEventListener('pointerdown',e=>{const r=canvas.getBoundingRect();targetAngle=Math.atan2(e.clientY-cy,e.clientX-cx);if(charge>=100)pulse()});
+function drawPolygon(x,y,r,sides,rot,fill,stroke){ctx.beginPath();for(let i=0;i<sides;i++){const a=rot+i*Math.PI*2/sides;const rr=i%2?r*.82:r;const px=x+Math.cos(a)*rr,py=y+Math.sin(a)*rr;i?ctx.lineTo(px,py):ctx.moveTo(px,py)}ctx.closePath();if(fill){ctx.fillStyle=fill;ctx.fill()}if(stroke){ctx.strokeStyle=stroke;ctx.stroke()}}
+function loop(now){const dt=Math.min((now-last)/1000,.033);last=now;let sx=0,sy=0;if(shake>0){sx=(Math.random()-.5)*shake;sy=(Math.random()-.5)*shake;shake*=.88;if(shake<.2)shake=0}ctx.save();ctx.translate(sx,sy);
+ctx.fillStyle='#050816';ctx.fillRect(-20,-20,W+40,H+40);
+for(const s of stars){ctx.globalAlpha=s.a;ctx.fillStyle='#a8c3ff';ctx.fillRect(s.x,s.y,s.r,s.r)}ctx.globalAlpha=1;
+const pulseGlow=.5+Math.sin(now*.003)*.08;
+ctx.strokeStyle='rgba(76,126,189,.12)';ctx.lineWidth=1;[.48,.68,.88,1.08].forEach(q=>{ctx.beginPath();ctx.arc(cx,cy,scale*q,0,Math.PI*2);ctx.stroke()});
+ctx.strokeStyle=`rgba(118,220,255,${.28+pulseGlow*.12})`;ctx.lineWidth=2;ctx.beginPath();ctx.arc(cx,cy,scale*.88,0,Math.PI*2);ctx.stroke();
+ctx.beginPath();ctx.arc(cx,cy,scale*.68,0,Math.PI*2);ctx.strokeStyle='rgba(255,108,157,.18)';ctx.stroke();
+// core
+const cg=ctx.createRadialGradient(cx,cy,0,cx,cy,scale*.22);cg.addColorStop(0,'#fff');cg.addColorStop(.12,'#8ceaff');cg.addColorStop(.5,'rgba(64,137,210,.55)');cg.addColorStop(1,'rgba(45,75,150,0)');ctx.fillStyle=cg;ctx.beginPath();ctx.arc(cx,cy,scale*.24,0,Math.PI*2);ctx.fill();
+ctx.strokeStyle='rgba(166,222,255,.5)';ctx.lineWidth=1;ctx.beginPath();ctx.arc(cx,cy,scale*.11,now*.001,now*.001+Math.PI*1.7);ctx.stroke();
+if(running){if(keys.a||keys.arrowleft)targetAngle-=dt*2.8;if(keys.d||keys.arrowright)targetAngle+=dt*2.8;shieldAngle+=angleDiff(shieldAngle,targetAngle)*Math.min(1,dt*12);charge=Math.min(100,charge+dt*7);scoreEl.textContent=String(score).padStart(6,'0');chargeEl.style.width=charge+'%';chargeText.textContent=Math.floor(charge)+'%';wave=1+Math.floor(score/1200);}
+// shield
+ctx.save();ctx.translate(cx,cy);ctx.rotate(shieldAngle);ctx.shadowBlur=18;ctx.shadowColor='#76dcff';ctx.strokeStyle='rgba(118,220,255,.95)';ctx.lineWidth=7;ctx.beginPath();ctx.arc(0,0,scale*.88,-.14,.14);ctx.stroke();ctx.shadowBlur=0;ctx.restore();
+if(running){if(fragments.length<6+wave*1.3 && Math.random()<.018+wave*.003)spawn();for(let i=fragments.length-1;i>=0;i--){const f=fragments[i];const dx=cx-f.x,dy=cy-f.y,dist=Math.hypot(dx,dy);const nx=dx/dist,ny=dy/dist;f.vx+=(nx*f.speed-dist*.05)*dt*0.2;f.vy+=(ny*f.speed-dist*.05)*dt*0.2;f.x+=nx*f.speed*dt;f.y+=ny*f.speed*dt;f.rot+=f.spin*dt;const d=Math.hypot(f.x-cx,f.y-cy);drawPolygon(f.x,f.y,f.r,f.sides,f.rot,'rgba(255,92,137,.16)','rgba(255,137,173,.9)');ctx.fillStyle='#ffb0c6';ctx.beginPath();ctx.arc(f.x-f.r*.25,f.y-f.r*.25,1.5,0,7);ctx.fill();if(d<scale*.88){const fa=Math.atan2(f.y-cy,f.x-cx);if(Math.abs(angleDiff(fa,shieldAngle))<.16){f.hp--;burst(f.x,f.y,12,'#76dcff');if(f.hp<=0){fragments.splice(i,1);score+=75}else f.x+=nx*-35,f.y+=ny*-35;shake=5}else if(d<scale*.12){fragments.splice(i,1);lives--;shake=18;updateLives();burst(f.x,f.y,30,'#ff6c9d');if(lives<=0)end();}}}}
+for(let i=particles.length-1;i>=0;i--){const p=particles[i];p.life-=dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.vx*=.98;p.vy*=.98;ctx.globalAlpha=Math.max(0,p.life);ctx.fillStyle=p.c;ctx.beginPath();ctx.arc(p.x,p.y,p.r,0,7);ctx.fill();if(p.life<=0)particles.splice(i,1)}ctx.globalAlpha=1;
+ctx.restore();requestAnimationFrame(loop)}
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
