@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no" />
+  <title>VOID//RUNNER</title>
+  <style>
+    :root { --pink:#ff3b81; --cyan:#65e9ff; --yellow:#ffe66d; --ink:#070914; }
+    * { box-sizing:border-box; }
+    html,body { width:100%; height:100%; margin:0; overflow:hidden; background:#050711; }
+    body { font-family:"Arial Black",Impact,system-ui,sans-serif; color:white; touch-action:none; }
+    canvas { position:absolute; inset:0; width:100%; height:100%; }
+    #hud { position:absolute; inset:0; pointer-events:none; padding:calc(18px + env(safe-area-inset-top)) 22px calc(18px + env(safe-area-inset-bottom)); }
+    .topbar { display:flex; justify-content:space-between; align-items:flex-start; }
+    .brand { font-size:14px; letter-spacing:3px; color:var(--cyan); text-shadow:0 0 14px #65e9ff99; }
+    .scorebox { text-align:right; }
+    #score { font-size:32px; line-height:1; letter-spacing:-1px; }
+    #label { margin-top:5px; font:700 10px/1 system-ui,sans-serif; letter-spacing:3px; color:#9da6c5; }
+    #health { display:flex; gap:6px; margin-top:18px; }
+    .pip { width:38px; height:6px; background:#27304f; transform:skewX(-20deg); box-shadow:0 0 10px transparent; }
+    .pip.on { background:var(--pink); box-shadow:0 0 12px #ff3b81aa; }
+    #combo { position:absolute; left:22px; bottom:calc(32px + env(safe-area-inset-bottom)); color:var(--yellow); font-size:15px; letter-spacing:2px; opacity:0; transition:.16s; }
+    #combo.show { opacity:1; }
+    #overlay { position:absolute; inset:0; display:grid; place-items:center; padding:24px; background:radial-gradient(circle at 50% 45%,transparent 0 18%,rgba(5,7,17,.34) 58%,rgba(5,7,17,.82) 100%); }
+    #overlay.hidden { display:none; }
+    .panel { width:min(520px,92vw); text-align:center; }
+    .kicker { color:var(--cyan); font:800 11px/1 system-ui,sans-serif; letter-spacing:5px; margin-bottom:16px; }
+    h1 { margin:0; font-size:clamp(48px,11vw,92px); line-height:.82; letter-spacing:-5px; text-transform:uppercase; transform:skewY(-3deg); }
+    h1 span { display:block; color:var(--pink); text-shadow:5px 5px 0 #4e1738,0 0 28px #ff3b8177; }
+    #sub { margin:22px auto 26px; max-width:430px; color:#bbc3dd; font:700 12px/1.7 system-ui,sans-serif; letter-spacing:1px; }
+    button { appearance:none; border:0; cursor:pointer; pointer-events:auto; min-width:210px; height:58px; padding:0 28px; color:#080a14; background:var(--cyan); font:900 13px/1 system-ui,sans-serif; letter-spacing:3px; transform:skewX(-8deg); box-shadow:7px 7px 0 #24618a,0 0 28px #65e9ff55; }
+    button:active { transform:skewX(-8deg) translate(4px,4px); box-shadow:3px 3px 0 #24618a; }
+    #best { margin-top:20px; color:#7d86a7; font:700 10px/1 system-ui,sans-serif; letter-spacing:2px; }
+    #pause { position:absolute; right:22px; top:84px; width:42px; height:42px; min-width:0; padding:0; border:1px solid #65e9ff55; background:#0b1024cc; color:var(--cyan); box-shadow:none; transform:none; pointer-events:auto; }
+    #touch { display:none; position:absolute; inset:0; pointer-events:none; }
+    .zone { position:absolute; bottom:0; width:50%; height:55%; pointer-events:auto; }
+    #leftZone { left:0; } #rightZone { right:0; }
+    @media (pointer:coarse) { #touch { display:block; } #pause { top:70px; } }
+  </style>
+</head>
+<body>
+  <canvas id="game"></canvas>
+  <div id="hud">
+    <div class="topbar">
+      <div class="brand">VOID//RUNNER</div>
+      <div class="scorebox"><div id="score">000000</div><div id="label">DISTANCE</div></div>
+    </div>
+    <div id="health"><i class="pip on"></i><i class="pip on"></i><i class="pip on"></i></div>
+    <div id="combo">CHAIN ×<span id="chain">1</span></div>
+  </div>
+  <button id="pause" aria-label="Pause">Ⅱ</button>
+  <div id="overlay">
+    <div class="panel">
+      <div class="kicker">SECTOR 09 // BLACKOUT</div>
+      <h1>VOID<span>RUNNER</span></h1>
+      <div id="sub">DODGE THE REDLINE. SURVIVE AS LONG AS YOU CAN.<br>COLLECT SHARDS TO CHARGE YOUR CHAIN.</div>
+      <button id="action">ENTER THE VOID</button>
+      <div id="best">BEST // 000000</div>
+    </div>
+  </div>
+  <div id="touch"><div id="leftZone" class="zone"></div><div id="rightZone" class="zone"></div></div>
+<script>
+(() => {
+const canvas=document.querySelector('#game'), ctx=canvas.getContext('2d');
+const overlay=document.querySelector('#overlay'), action=document.querySelector('#action'), sub=document.querySelector('#sub'),
+scoreEl=document.querySelector('#score'), comboEl=document.querySelector('#combo'), chainEl=document.querySelector('#chain'), pips=[...document.querySelectorAll('.pip')];
+let W,H,DPR,last=0,running=false,paused=false,time=0,score=0,best=+(localStorage.voidRunnerBest||0),health=3,chain=1,shake=0;
+let player, enemies=[], shards=[], particles=[], stars=[];
+const keys={};
+document.querySelector('#best').textContent='BEST // '+String(best).padStart(6,'0');
+function resize(){DPR=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;canvas.width=W*DPR;canvas.height=H*DPR;ctx.setTransform(DPR,0,0,DPR,0,0);stars=Array.from({length:Math.min(130,Math.floor(W*H/9000))},()=>({x:Math.random()*W,y:Math.random()*H,z:Math.random()*1+.2}));}
+addEventListener('resize',resize);resize();
+function reset(){player={x:W/2,y:H*.72,r:14,tx:W/2,vy:0,inv:0};enemies=[];shards=[];particles=[];time=0;score=0;health=3;chain=1;shake=0;for(let i=0;i<3;i++)pips[i].classList.add('on');}
+function spawnEnemy(){
+  const w=Math.min(70+Math.random()*90,W*.22),x=Math.random()*(W-w);
+  enemies.push({x,y:-80,w,h:14+Math.random()*18,speed:190+time*5+Math.random()*100,rot:Math.random()*6,phase:Math.random()*6.28,type:Math.random()<.18?'wide':'normal'});
+}
+function spawnShard(){const r=9;shards.push({x:35+Math.random()*(W-70),y:-30,r,spin:Math.random()*6.28});}
+function burst(x,y,color,n=12){for(let i=0;i<n;i++){const a=Math.random()*6.28,s=40+Math.random()*220;particles.push({x,y,vx:Math.cos(a)*s,vy:Math.sin(a)*s,life:.3+Math.random()**.5,max:1,size:1+Math.random()*3,color});}}
+function start(){reset();running=true;paused=false;overlay.classList.add('hidden');last=performance.now();}
+action.onclick=start;document.querySelector('#pause').onclick=()=>{if(!running)return;paused=!paused;overlay.classList.toggle('hidden',!paused);if(paused){sub.innerHTML='THE VOID IS HOLDING ITS BREATH.';action.textContent='RESUME RUN';action.onclick=()=>{paused=false;overlay.classList.add('hidden');action.onclick=start;last=performance.now();};}};
+addEventListener('keydown',e=>{keys[e.key.toLowerCase()]=true;if(e.key===' '||e.key==='ArrowUp'){e.prevent?e.prevent():0;e.preventDefault();}if(e.key==='Escape'&&running){document.querySelector('#pause').click();}});addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
+for(const id of ['leftZone','rightZone']) document.querySelector('#'+id).addEventListener('pointerdown',e=>{e.preventDefault();keys[id==='leftZone'?'a':'d']=true;keys[id==='leftZone'?'arrowleft':'arrowright']=true;});
+for(const id of ['leftZone','rightZone']) document.querySelector('#'+id).addEventListener('pointerup',e=>{keys[id==='leftZone'?'a':'d']=false;keys[id==='leftZone'?'arrowleft':'arrowright']=false;});
+canvas.addEventListener('pointermove',e=>{if(running&&!paused)player.tx=e.clientX;});
+canvas.addEventListener('pointerdown',e=>{if(running&&!paused)player.tx=e.clientX;});
+let enemyTimer=0,shardTimer=0;
+function update(dt){
+  time+=dt;enemyTimer-=dt;shardTimer-=dt;
+  if(enemyTimer<=0){spawnEnemy();enemyTimer=Math.max(.28,1.05-time*.006)*(.72+Math.random()*.55);}
+  if(shardTimer<=0){spawnShard();shardTimer=1.5+Math.random()*1.8;}
+  let dir=(keys.arrowleft||keys.a?-1:0)+(keys.arrowright||keys.d?1:0);if(dir)player.tx+=dir*430*dt;
+  player.tx=Math.max(24,Math.min(W-24,player.tx));player.x+=(player.tx-player.x)*Math.min(1,dt*13);player.inv-=dt;
+  for(const s of stars)s.y+=dt*(20+s.z*60);for(const s of stars)if(s.y>H)s.y=-3,s.x=Math.random()*W;
+  for(let i=enemies.length-1;i>=0;i--){const e=enemies[i];e.y+=e.speed*dt;e.rot+=dt*.8;if(e.y>H+80)enemies.splice(i,1);else if(Math.abs(player.x-(e.x+e.w/2))<e.w/2+player.r*.65&&Math.abs(player.y-e.y)<e.h/2+player.r*.75&&player.inv<=0){health--;player.inv=1.2;shake=14;burst(player.x,player.y,'#ff3b81',22);pips[Math.max(0,health)].classList.remove('on');if(health<=0)end();e.y=H+100;}}
+  for(let i=shards.length-1;i>=0;i--){const s=shards[i];s.y+=210*dt;s.spin+=dt*5;if(s.y>H+30)shards.splice(i,1);else if(Math.hypot(player.x-s.x,player.y-s.y)<player.r+s.r+4){chain=Math.min(9,chain+1);shards.splice(i,1);score+=75*chain;burst(s.x,s.y,'#65e9ff',16);chainEl.textContent=chain;comboEl.classList.add('show');clearTimeout(window.comboT);window.comboT=setTimeout(()=>comboEl.classList.remove('show'),900);}}
+  for(let i=particles.length-1;i>=0;i--){const p=particles[i];p.life-=dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.vx*=.97;p.vy*=.97;if(p.life<=0)particles.splice(i,1);}
+  score+=dt*(32+time*.8);if(shake>0)shake*=.85;scoreEl.textContent=String(Math.floor(score)).padStart(6,'0');
+}
+function end(){running=false;best=Math.max(best,Math.floor(score));localStorage.voidRunnerBest=best;overlay.classList.remove('hidden');sub.innerHTML='SIGNAL LOST // '+String(Math.floor(score)).padStart(6,'0')+' DISTANCE';action.textContent='RUN AGAIN';action.onclick=start;document.querySelector('.kicker').textContent='RUN TERMINATED';document.querySelector('#best').textContent='BEST // '+String(best).padStart(6,'0');burst(player.x,player.y,'#ffe66d',35);}
+function draw(){ctx.save();ctx.clearRect(0,0,W,H);ctx.fillStyle='#070914';ctx.fillRect(0,0,W,H);
+  for(const s of stars){ctx.globalAlpha=.15+s.z*.45;ctx.fillStyle=s.z>.8?'#65e9ff':'#8994ba';ctx.fillRect(s.x,s.y,s.z*1.5,s.z*9);}
+  ctx.globalAlpha=1;ctx.strokeStyle='rgba(101,233,255,.055)';ctx.lineWidth=1;const grid=(time*130)%80;for(let y=-80+grid;y<H;y+=80){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(W,y);ctx.stroke();}for(let x=-W;x<W*2;x+=100){ctx.beginPath();ctx.moveTo(W/2+(x-W/2)*.12,H*.58);ctx.lineTo(x,H);ctx.stroke();}
+  ctx.translate((Math.random()-.5)*shake,(Math.random()-.5)*shake);
+  for(const e of enemies){ctx.save();ctx.translate(e.x+e.w/2,e.y);ctx.rotate(Math.sin(e.rot)*.05);ctx.shadowColor='#ff315f';ctx.shadowBlur=18;ctx.fillStyle='#e52d62';ctx.beginPath();ctx.moveTo(-e.w/2,-e.h/2);ctx.lineTo(e.w/2,-e.h/2);ctx.lineTo(e.w*.38,e.h/2);ctx.lineTo(-e.w*.38,e.h/2);ctx.closePath();ctx.fill();ctx.fillStyle='#ffb0c6';ctx.fillRect(-e.w*.32,-e.h/2+4,e.w*.64,3);ctx.restore();}
+  for(const s of shards){ctx.save();ctx.translate(s.x,s.y);ctx.rotate(s.spin);ctx.shadowColor='#65e9ff';ctx.shadowBlur=16;ctx.fillStyle='#65e9ff';ctx.beginPath();ctx.moveTo(0,-s.r);ctx.lineTo(s.r*.65,0);ctx.lineTo(0,s.r);ctx.lineTo(-s.r*.65,0);ctx.closePath();ctx.fill();ctx.restore();}
+  for(const p of particles){ctx.globalAlpha=Math.max(0,p.life/p.max);ctx.fillStyle=p.color;ctx.fillRect(p.x,p.y,p.size,p.size);}ctx.globalAlpha=1;
+  if(player){ctx.save();ctx.translate(player.x,player.y);if(player.inv>0&&Math.floor(player.inv*12)%2===0)ctx.globalAlpha=.35;ctx.shadowColor='#65e9ff';ctx.shadowBlur=24;ctx.fillStyle='#dffaff';ctx.beginPath();ctx.moveTo(0,-18);ctx.lineTo(13,12);ctx.lineTo(0,7);ctx.lineTo(-13,12);ctx.closePath();ctx.fill();ctx.fillStyle='#65e9ff';ctx.fillRect(-3,7,6,18);ctx.restore();}
+  ctx.restore();
+}
+function loop(now){const dt=Math.min(.033,(now-last)/1000||0);last=now;if(running&&!paused)update(dt);draw();requestAnimationFrame(loop);}requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
