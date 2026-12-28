@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no" />
+  <title>Orbit Breaker</title>
+  <style>
+    :root { color-scheme: dark; --cyan:#65e8ff; --pink:#ff5b9d; --gold:#ffd36a; }
+    * { box-sizing: border-box; }
+    html,body { margin:0; width:100%; height:100%; overflow:hidden; background:#070811; font-family:system-ui,-apple-system,"Segoe UI",sans-serif; }
+    canvas { display:block; width:100%; height:100%; touch-action:none; }
+    .hud { position:fixed; inset:max(18px,env(safe-area-inset-top)) 22px auto; display:flex; justify-content:space-between; align-items:flex-start; pointer-events:none; text-shadow:0 2px 12px #000; }
+    .brand { font-weight:900; letter-spacing:.16em; font-size:12px; color:#fff; }
+    .stats { display:flex; gap:18px; text-align:right; }
+    .stat small { display:block; color:#91a2b7; font-size:9px; letter-spacing:.16em; margin-bottom:2px; }
+    .stat b { font-size:18px; }
+    #overlay { position:fixed; inset:0; display:grid; place-items:center; background:radial-gradient(circle at center,rgba(12,18,40,.2),rgba(3,4,12,.82)); }
+    #overlay.hidden { display:none; }
+    .card { width:min(420px,calc(100% - 40px)); text-align:center; padding:32px 26px 28px; border:1px solid rgba(255,255,255,.12); border-radius:24px; background:rgba(9,11,25,.88); box-shadow:0 24px 80px rgba(0,0,0,.55); backdrop-filter:blur(16px); }
+    .eyebrow { color:var(--cyan); font-size:10px; letter-spacing:.28em; font-weight:900; }
+    h1 { margin:10px 0 8px; font-size:clamp(42px,10vw,72px); line-height:.92; letter-spacing:-.06em; }
+    .subtitle { color:#aeb8c7; margin:0 auto 22px; max-width:300px; line-height:1.5; font-size:14px; }
+    button { border:0; border-radius:999px; padding:14px 24px; background:linear-gradient(135deg,var(--cyan),#8ea1ff); color:#07101b; font-weight:900; letter-spacing:.08em; cursor:pointer; box-shadow:0 10px 30px rgba(101,232,255,.22); }
+    .controls { margin-top:18px; color:#68758a; font-size:11px; }
+    .controls span { color:#b9c5d4; }
+  </style>
+</head>
+<body>
+  <canvas id="game"></canvas>
+  <div class="hud">
+    <div class="brand">ORBIT // BREAKER</div>
+    <div class="stats">
+      <div class="stat"><small>SCORE</small><b id="score">000000</b></div>
+      <div class="stat"><small>BEST</small><b id="best">000000</b></div>
+      <div class="stat"><small>LIVES</small><b id="lives">●●●</b></div>
+    </div>
+  </div>
+  <div id="overlay">
+    <div class="card">
+      <div class="eyebrow" id="eyebrow">SYSTEM READY</div>
+      <h1 id="title">ORBIT<br>BREAKER</h1>
+      <p class="subtitle" id="subtitle">Clear the crystal field. Keep the core alive.</p>
+      <button id="start">LAUNCH</button>
+      <div class="controls"><span>A / D</span> or <span>← / →</span> to move · <span>Space</span> to launch</div>
+    </div>
+  </div>
+  <script>
+    const canvas = document.getElementById('game'), ctx = canvas.getContext('2d');
+    const overlay = document.getElementById('overlay'), startBtn = document.getElementById('start');
+    const scoreEl = document.getElementById('score'), bestEl = document.getElementById('best'), livesEl = document.getElementById('lives');
+    let W,H,dpr, raf, running=false, paused=false;
+    let paddle, ball, bricks=[], particles=[], stars=[], score=0, lives=3, best=Number(localStorage.orbitBest||0);
+    const keys={};
+    bestEl.textContent=String(best).padStart(6,'0');
+
+    function resize(){
+      dpr=Math.min(devicePixelRatio||1,2); W=innerWidth; H=innerHeight;
+      canvas.width=W*dpr; canvas.height=H*dpr; ctx.setTransform(dpr,0,0,dpr,0,0);
+      stars=Array.from({length:Math.min(130,Math.floor(W*H/9000))},()=>({x:Math.random()*W,y:Math.random()*H,r:Math.random()*1.2+.2,a:Math.random()*.55+.15}));
+    }
+    addEventListener('resize',resize); resize();
+
+    function resetBall(){
+      paddle={x:W/2-48,y:H-66,w:96,h:12,speed:680};
+      ball={x:paddle.x+paddle.w/2,y:paddle.y-10,r:7,vx:210*(Math.random()<.5?-1:1),vy:-390,stuck:true};
+    }
+    function makeBricks(){
+      bricks=[];
+      const cols=W<600?7:10, gap=8, side=Math.max(22,(W-(cols-1)*gap)*0.055);
+      const bw=(W-44-(cols-1)*gap)/cols, bh=W<600?24:28;
+      for(let r=0;r<5;r++) for(let c=0;c<cols;c++){
+        bricks.push({x:22+c*(bw+gap),y:82+r*(bh+8),w:bw,h:bh,hp:r<1?2:1,max:r<1?2:1,phase:r*0.7+c*.12});
+      }
+    }
+    function resetGame(){score=0;lives=3;particles=[];makeBricks();resetBall();updateHUD();}
+    function updateHUD(){scoreEl.textContent=String(score).padStart(6,'0');livesEl.textContent='●'.repeat(lives)+'○'.repeat(3-lives); if(score>best){best=score;bestEl.textContent=String(best).padStart(6,'0');localStorage.orbitBest=best;}}
+
+    function burst(x,y,color,count=10){for(let i=0;i<count;i++){const a=Math.random()*Math.PI*2,s=Math.random()*180+40;particles.push({x,y,vx:Math.cos(a)*s,vy:Math.sin(a)*s,life:1,size:Math.random()*3+1,color});}}
+    function start(){resetGame();running=true;overlay.classList.add('hidden');cancelAnimationFrame(raf);last=performance.now();raf=requestAnimationFrame(loop);}
+    function showEnd(won){running=false;document.getElementById('eyebrow').textContent=won?'FIELD CLEARED':'CORE LOST';document.getElementById('title').innerHTML=won?'YOU<br>WIN':'GAME<br>OVER';document.getElementById('subtitle').textContent=`Final score: ${String(score).padStart(6,'0')}`;startBtn.textContent='PLAY AGAIN';overlay.classList.remove('hidden');}
+
+    let last=0;
+    function loop(now){
+      const dt=Math.min((now-last)/1000,.025);last=now;update(dt);draw();if(running)raf=requestAnimationFrame(loop);
+    }
+    function update(dt){
+      if(keys.ArrowLeft||keys.KeyA||keys.touchLeft)paddle.x-=paddle.speed*dt;
+      if(keys.ArrowRight||keys.KeyD||keys.touchRight)paddle.x+=paddle.speed*dt;
+      paddle.x=Math.max(8,Math.min(W-paddle.w-8,paddle.x));
+      if(ball.stuck){ball.x=paddle.x+paddle.w/2;ball.y=paddle.y-10;if(keys.Space||keys.touchLaunch){ball.stuck=false;ball.vy=-390;}}
+      else{
+        ball.x+=ball.vx*dt;ball.y+=ball.vy*dt;
+        if(ball.x-ball.r<0){ball.x=ball.r;ball.vx=Math.abs(ball.vx);} if(ball.x+ball.r>W){ball.x=W-ball.r;ball.vx=-Math.abs(ball.vx);} if(ball.y-ball.r<0){ball.y=ball.r;ball.vy=Math.abs(ball.vy);}
+        if(ball.y+ball.r>=paddle.y&&ball.y-ball.r<paddle.y+paddle.h&&ball.x>=paddle.x&&ball.x<=paddle.x+paddle.w&&ball.vy>0){
+          const hit=(ball.x-(paddle.x+paddle.w/2))/(paddle.w/2);ball.vx=hit*520;ball.vy=-Math.sqrt(Math.max(280*280,620*620-ball.vx*ball.vx));burst(ball.x,paddle.y,'#65e8ff',5);
+        }
+        for(const b of bricks){if(b.hp<=0)continue; if(ball.x+ball.r>b.x&&ball.x-ball.r<b.x+b.w&&ball.y+ball.r>b.y&&ball.y-ball.r<b.y+b.h){
+          b.hp--;score+=b.hp<=0?100:25;updateHUD();burst(ball.x,ball.y,b.hp<=0?'#ff5b9d':'#ffd36a',b.hp<=0?14:6);
+          const overlapX=Math.min(ball.x+ball.r-b.x,b.x+b.w-(ball.x-ball.r)), overlapY=Math.min(ball.y+ball.r-b.y,b.y+b.h-(ball.y-ball.r));if(overlapX<overlapY)ball.vx*= -1;else ball.vy*= -1;break;
+        }}
+        if(bricks.every(b=>b.hp<=0))showEnd(true);
+        if(ball.y-ball.r>H){lives--;updateHUD();burst(ball.x,H-20,'#ff5b9d',18);if(lives<=0)showEnd(false);else resetBall();}
+      }
+      for(const p of particles){p.x+=p.vx*dt;p.y+=p.vy*dt;p.vx*=.98;p.vy*=.98;p.life-=dt*1.5;}particles=particles.filter(p=>p.life>0);
+    }
+
+    function roundedRect(x,y,w,h,r){ctx.beginPath();ctx.roundRect(x,y,w,h,r);}
+    function draw(){
+      const g=ctx.createLinearGradient(0,0,0,H);g.addColorStop(0,'#090c1b');g.addColorStop(1,'#05060d');ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+      ctx.fillStyle='#fff';for(const s of stars){ctx.globalAlpha=s.a;ctx.fillRect(s.x,s.y,s.r,s.r);}ctx.globalAlpha=1;
+      ctx.save();ctx.strokeStyle='rgba(101,232,255,.035)';ctx.lineWidth=1;for(let x=(W%48)/2;x<W;x+=48){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,H);ctx.stroke();}for(let y=(H%48)/2;y<H;y+=48){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(W,y);ctx.stroke();}ctx.restore();
+      for(const b of bricks){if(b.hp<=0)continue;const hue=b.max>1?'#ffd36a':'#ff5b9d';ctx.shadowBlur=b.hp>0?18:0;ctx.shadowColor=hue;ctx.fillStyle=b.hp>0?hue:'rgba(255,91,157,.25)';roundedRect(b.x,b.y,b.w,b.h,5);ctx.fill();ctx.shadowBlur=0;ctx.fillStyle='rgba(255,255,255,.45)';ctx.fillRect(b.x+5,b.y+3,b.w-10,2);if(b.max>1&&b.hp===1){ctx.fillStyle='#17101d';ctx.fillRect(b.x+b.w/2-8,b.y+b.h/2-1,16,2);}}
+      ctx.shadowBlur=22;ctx.shadowColor='#65e8ff';ctx.fillStyle='#65e8ff';roundedRect(paddle.x,paddle.y,paddle.w,paddle.h,6);ctx.fill();ctx.shadowBlur=0;
+      ctx.shadowBlur=18;ctx.shadowColor='#fff';ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(ball.x,ball.y,ball.r,0,Math.PI*2);ctx.fill();ctx.shadowBlur=0;
+      for(const p of particles){ctx.globalAlpha=Math.max(0,p.life);ctx.fillStyle=p.color;ctx.fillRect(p.x,p.y,p.size,p.size);}ctx.globalAlpha=1;
+    }
+
+    addEventListener('keydown',e=>{keys[e.code]=true;if(['ArrowLeft','ArrowRight','Space'].includes(e.code))e.preventDefault();});
+    addEventListener('keyup',e=>keys[e.code]=false);
+    let touchSide=null;
+    canvas.addEventListener('pointerdown',e=>{canvas.setPointerCapture(e.pointerId);const x=e.clientX;if(x<W/2)keys.touchLeft=true;else keys.touchRight=true;keys.touchLaunch=true;});
+    canvas.addEventListener('pointermove',e=>{if(e.buttons){const ratio=Math.max(0,Math.min(1,e.clientX/W));paddle.x=ratio*W-paddle.w/2;}});
+    canvas.addEventListener('pointerup',()=>{keys.touchLeft=false;keys.touchRight=false;keys.touchLaunch=false;});
+    canvas.addEventListener('pointercancel',()=>{keys.touchLeft=false;keys.touchRight=false;keys.touchLaunch=false;});
+    startBtn.addEventListener('click',start);
+  </script>
+</body>
+</html>
